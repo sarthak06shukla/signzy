@@ -1,0 +1,167 @@
+{
+  "id": "document-intelligence",
+  "version": "1.0.0",
+  "name": "Document OCR, Fraud, And Face Match",
+  "description": "Runs OCR first, then executes fraud detection and face match in parallel, combines the result, and optionally posts a webhook.",
+  "method": "POST",
+  "path": "/api/v1/document-intelligence",
+  "tags": ["kyc", "document", "ocr"],
+  "auth": {
+    "type": "apiKey",
+    "header": "x-api-key"
+  },
+  "rateLimit": {
+    "max": 30,
+    "windowMs": 60000
+  },
+  "validation": {
+    "body": {
+      "documentId": {
+        "required": true,
+        "type": "string",
+        "minLength": 3
+      },
+      "documentType": {
+        "required": true,
+        "type": "string",
+        "enum": ["PAN", "AADHAAR", "PASSPORT"]
+      },
+      "documentImageBase64": {
+        "required": true,
+        "type": "string",
+        "minLength": 8
+      },
+      "selfieId": {
+        "required": true,
+        "type": "string",
+        "minLength": 3
+      },
+      "callbackUrl": {
+        "required": false,
+        "type": "string"
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "ocr",
+      "type": "http",
+      "method": "POST",
+      "url": "/mock/ocr/extract",
+      "timeoutMs": 3000,
+      "retry": {
+        "attempts": 3,
+        "backoffMs": 150
+      },
+      "request": {
+        "body": {
+          "documentId": "$.request.body.documentId",
+          "documentType": "$.request.body.documentType",
+          "documentImageBase64": "$.request.body.documentImageBase64"
+        }
+      }
+    },
+    {
+      "id": "parallelChecks",
+      "type": "parallel",
+      "branches": [
+        {
+          "id": "fraud",
+          "type": "http",
+          "method": "POST",
+          "url": "/mock/fraud/analyze",
+          "timeoutMs": 2500,
+          "retry": {
+            "attempts": 2,
+            "backoffMs": 100
+          },
+          "request": {
+            "body": {
+              "documentId": "$.steps.ocr.body.documentId",
+              "documentType": "$.steps.ocr.body.documentType",
+              "extractedFields": "$.steps.ocr.body.extractedFields"
+            }
+          }
+        },
+        {
+          "id": "faceMatch",
+          "type": "http",
+          "method": "POST",
+          "url": "/mock/face/match",
+          "timeoutMs": 2500,
+          "retry": {
+            "attempts": 2,
+            "backoffMs": 100
+          },
+          "request": {
+            "body": {
+              "faceId": "$.steps.ocr.body.faceId",
+              "selfieId": "$.request.body.selfieId"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "riskDecision",
+      "type": "plugin",
+      "plugin": "kycRiskDecision",
+      "input": {
+        "fraudScore": "$.steps.fraud.body.riskScore",
+        "faceConfidence": "$.steps.faceMatch.body.confidence",
+        "ocrConfidence": "$.steps.ocr.body.confidence"
+      }
+    },
+    {
+      "id": "aggregate",
+      "type": "transform",
+      "mapping": {
+        "documentId": "$.steps.ocr.body.documentId",
+        "documentType": "$.steps.ocr.body.documentType",
+        "approved": "$.steps.riskDecision.body.approved",
+        "riskBand": "$.steps.riskDecision.body.riskBand",
+        "reasons": "$.steps.riskDecision.body.reasons",
+        "ocr": {
+          "status": "$.steps.ocr.body.status",
+          "confidence": "$.steps.ocr.body.confidence",
+          "extractedFields": "$.steps.ocr.body.extractedFields"
+        },
+        "fraud": {
+          "riskScore": "$.steps.fraud.body.riskScore",
+          "signals": "$.steps.fraud.body.signals"
+        },
+        "face": {
+          "match": "$.steps.faceMatch.body.match",
+          "confidence": "$.steps.faceMatch.body.confidence"
+        },
+        "vendors": {
+          "ocr": "$.steps.ocr.body.transactionId",
+          "fraud": "$.steps.fraud.body.transactionId",
+          "face": "$.steps.faceMatch.body.transactionId"
+        }
+      }
+    },
+    {
+      "id": "callback",
+      "type": "webhook",
+      "when": {
+        "left": "$.request.body.callbackUrl",
+        "operator": "exists"
+      },
+      "url": "$.request.body.callbackUrl",
+      "headers": {
+        "x-workflow-id": "{{workflow.id}}"
+      },
+      "body": "$.steps.aggregate.body",
+      "failOnStatus": false,
+      "retry": {
+        "attempts": 2,
+        "backoffMs": 250
+      }
+    }
+  ],
+  "response": {
+    "status": 200,
+    "body": "$.steps.aggregate.body"
+  }
+}

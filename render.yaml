@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: low-code-api-orchestrator
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_KEYS
+        value: demo-key,company-review-key
+      - key: WORKFLOW_DIR
+        value: config/workflows
+      - key: VENDOR_A_KEY
+        value: vendor-a-demo-secret
+      - key: VENDOR_B_KEY
+        value: vendor-b-demo-secret

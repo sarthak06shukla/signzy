@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: low-code-api-orchestrator
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: low-code-api-orchestrator
+  template:
+    metadata:
+      labels:
+        app: low-code-api-orchestrator
+    spec:
+      containers:
+        - name: api
+          image: low-code-api-orchestrator:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: orchestrator-secrets
+                  key: api-keys
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: low-code-api-orchestrator
+spec:
+  selector:
+    app: low-code-api-orchestrator
+  ports:
+    - port: 80
+      targetPort: 3000

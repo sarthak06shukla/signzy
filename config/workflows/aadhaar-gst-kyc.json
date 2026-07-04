@@ -1,0 +1,127 @@
+{
+  "id": "aadhaar-gst-kyc",
+  "version": "1.0.0",
+  "name": "Aadhaar Verification With GST Enrichment",
+  "description": "Validates Aadhaar through Vendor A. If successful, enriches the identity with GST details from Vendor B.",
+  "method": "POST",
+  "path": "/api/v1/verify-aadhaar",
+  "tags": ["kyc", "aadhaar", "gst"],
+  "auth": {
+    "type": "apiKey",
+    "header": "x-api-key"
+  },
+  "rateLimit": {
+    "max": 40,
+    "windowMs": 60000
+  },
+  "validation": {
+    "body": {
+      "aadhaar": {
+        "required": true,
+        "type": "string",
+        "pattern": "^[2-9][0-9]{11}$"
+      },
+      "consent": {
+        "required": true,
+        "type": "boolean"
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "vendorA",
+      "type": "http",
+      "method": "POST",
+      "url": "/mock/vendor-a/aadhaar",
+      "timeoutMs": 2500,
+      "retry": {
+        "attempts": 3,
+        "backoffMs": 100
+      },
+      "request": {
+        "headers": {
+          "x-vendor-key": "{{env.VENDOR_A_KEY}}"
+        },
+        "body": {
+          "aadhaar": "$.request.body.aadhaar",
+          "consent": "$.request.body.consent",
+          "referenceId": "$.request.id"
+        }
+      }
+    },
+    {
+      "id": "vendorB",
+      "type": "http",
+      "method": "POST",
+      "url": "/mock/vendor-b/gst",
+      "timeoutMs": 2500,
+      "when": {
+        "left": "$.steps.vendorA.body.status",
+        "operator": "eq",
+        "right": "SUCCESS"
+      },
+      "retry": {
+        "attempts": 2,
+        "backoffMs": 150
+      },
+      "request": {
+        "headers": {
+          "x-vendor-key": "{{env.VENDOR_B_KEY}}"
+        },
+        "body": {
+          "name": "$.steps.vendorA.body.name",
+          "aadhaarLast4": "$.steps.vendorA.body.aadhaarLast4",
+          "referenceId": "$.request.id"
+        }
+      }
+    },
+    {
+      "id": "mergeResponse",
+      "type": "transform",
+      "mapping": {
+        "identityVerified": {
+          "$condition": {
+            "left": "$.steps.vendorA.body.status",
+            "operator": "eq",
+            "right": "SUCCESS"
+          },
+          "then": true,
+          "else": false
+        },
+        "aadhaarLast4": "$.steps.vendorA.body.aadhaarLast4",
+        "name": "$.steps.vendorA.body.name",
+        "address": "$.steps.vendorA.body.address",
+        "mobileLinked": "$.steps.vendorA.body.mobileLinked",
+        "gst": {
+          "fetched": {
+            "$condition": {
+              "left": "$.steps.vendorB.body.status",
+              "operator": "exists"
+            },
+            "then": true,
+            "else": false
+          },
+          "status": "$.steps.vendorB.body.status",
+          "gstin": "$.steps.vendorB.body.gstin",
+          "legalName": "$.steps.vendorB.body.legalName",
+          "registrationStatus": "$.steps.vendorB.body.registrationStatus",
+          "filingStatus": "$.steps.vendorB.body.filingStatus"
+        },
+        "vendors": {
+          "aadhaar": {
+            "name": "$.steps.vendorA.body.vendor",
+            "transactionId": "$.steps.vendorA.body.transactionId"
+          },
+          "gst": {
+            "name": "$.steps.vendorB.body.vendor",
+            "transactionId": "$.steps.vendorB.body.transactionId"
+          }
+        }
+      }
+    }
+  ],
+  "response": {
+    "status": 200,
+    "body": "$.steps.mergeResponse.body"
+  }
+}

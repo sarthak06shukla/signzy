@@ -1,0 +1,94 @@
+{
+  "id": "pan-verification",
+  "version": "1.0.0",
+  "name": "PAN Verification",
+  "description": "Validates a PAN through Vendor A, normalizes vendor output, and returns a stable client response.",
+  "method": "POST",
+  "path": "/api/v1/verify-pan",
+  "tags": ["kyc", "pan"],
+  "auth": {
+    "type": "apiKey",
+    "header": "x-api-key"
+  },
+  "rateLimit": {
+    "max": 60,
+    "windowMs": 60000
+  },
+  "validation": {
+    "body": {
+      "pan": {
+        "required": true,
+        "type": "string",
+        "pattern": "^[A-Z]{5}[0-9]{4}[A-Z]$"
+      },
+      "consent": {
+        "required": true,
+        "type": "boolean"
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "vendorA",
+      "type": "http",
+      "method": "POST",
+      "url": "/mock/vendor-a/pan",
+      "timeoutMs": 2500,
+      "retry": {
+        "attempts": 3,
+        "backoffMs": 100
+      },
+      "cache": {
+        "key": "pan:{{request.body.pan}}",
+        "ttlSeconds": 300
+      },
+      "request": {
+        "headers": {
+          "x-vendor-key": "{{env.VENDOR_A_KEY}}"
+        },
+        "body": {
+          "pan": "$.request.body.pan",
+          "consent": "$.request.body.consent",
+          "referenceId": "$.request.id"
+        }
+      }
+    },
+    {
+      "id": "normalizedName",
+      "type": "plugin",
+      "plugin": "normalizePanName",
+      "input": {
+        "pan": "$.steps.vendorA.body.pan",
+        "name": "$.steps.vendorA.body.name"
+      }
+    },
+    {
+      "id": "responseShape",
+      "type": "transform",
+      "mapping": {
+        "pan": "$.steps.normalizedName.body.pan",
+        "verified": {
+          "$condition": {
+            "left": "$.steps.vendorA.body.status",
+            "operator": "eq",
+            "right": "VALID"
+          },
+          "then": true,
+          "else": false
+        },
+        "name": "$.steps.normalizedName.body.name",
+        "category": "$.steps.vendorA.body.category",
+        "confidence": "$.steps.vendorA.body.score",
+        "vendor": {
+          "name": "$.steps.vendorA.body.vendor",
+          "transactionId": "$.steps.vendorA.body.transactionId",
+          "status": "$.steps.vendorA.body.status"
+        }
+      }
+    }
+  ],
+  "response": {
+    "status": 200,
+    "body": "$.steps.responseShape.body"
+  }
+}
