@@ -104,7 +104,9 @@ function createApplication(options = {}) {
       }
 
       if (req.method === "GET" && pathname === "/openapi.json") {
-        return sendJson(res, 200, generateOpenApi(workflows));
+        const protocol = req.headers["x-forwarded-proto"] || "http";
+        const host = req.headers["x-forwarded-host"] || req.headers.host || "localhost:3000";
+        return sendJson(res, 200, generateOpenApi(workflows, `${protocol}://${host}`));
       }
 
       if (req.method === "GET" && pathname === "/metrics") {

@@ -30,7 +30,7 @@ function validationToSchema(validation = {}) {
   };
 }
 
-function generateOpenApi(workflows = []) {
+function generateOpenApi(workflows = [], serverUrl = "http://localhost:3000") {
   const paths = {
     "/health": {
       get: {
@@ -133,7 +133,7 @@ function generateOpenApi(workflows = []) {
     },
     servers: [
       {
-        url: "http://localhost:3000"
+        url: serverUrl
       }
     ],
     components: {
