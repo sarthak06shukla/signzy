@@ -160,3 +160,7 @@ Or:
 ```bash
 docker compose up --build
 ```
+
+## Deployment
+
+No database is required for the assignment deployment. See [docs/deployment.md](docs/deployment.md) for Render deployment steps and the PDF screenshot checklist.
